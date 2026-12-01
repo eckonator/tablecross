@@ -21,6 +21,9 @@ ignore = [
     # ttf-parser draws the title of the Wayland window frame (winit -> sctk-adwaita -> ab_glyph) and only
     # reads system fonts
     { id = "RUSTSEC-2026-0192", reason = "unmaintained only, no newer release of its users yet" },
+    # curve25519-dalek 4.x (through spake2, pairing) has the AVX-512 bug only when built with nightly;
+    # releases are built with stable Rust, and spake2 has no release on 5.x yet
+    { id = "RUSTSEC-2026-0620", reason = "affects nightly builds only, no newer release of spake2 yet" },
 ]
 
 [licenses]

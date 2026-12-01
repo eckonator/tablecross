@@ -96,6 +96,10 @@ fn bars(screens: &[Screen], marks: &[EdgeMark], thickness: f32) -> Vec<egui::Rec
 
 /// Shows the bars for `marks` on this computer's `screens` (call every frame while they should be
 /// seen; they disappear in the first frame without the call).
+///
+/// The bars are deferred viewports: an immediate one needs its window created during the frame,
+/// which eframe cannot do in a frame painted for a hidden main window (no event loop at hand), and
+/// egui then panics. A deferred one gets its window when eframe can make it.
 pub fn show(ctx: &egui::Context, screens: &[Screen], marks: &[EdgeMark], color: egui::Color32, thickness: f32) {
     for (i, bar) in bars(screens, marks, thickness).into_iter().enumerate() {
         let builder = egui::ViewportBuilder::default()
@@ -108,9 +112,13 @@ pub fn show(ctx: &egui::Context, screens: &[Screen], marks: &[EdgeMark], color: 
             .with_active(false)
             .with_position(bar.min)
             .with_inner_size(bar.size());
-        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("tc-edge-bar", i)), builder, |ui, _| {
-            ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, color);
-        });
+        ctx.show_viewport_deferred(
+            egui::ViewportId::from_hash_of(("tc-edge-bar", i)),
+            builder,
+            move |ui, _| {
+                ui.painter().rect_filled(ui.ctx().content_rect(), 0.0, color);
+            },
+        );
     }
 }
 
