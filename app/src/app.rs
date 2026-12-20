@@ -122,6 +122,7 @@ impl App {
         log_file: Option<PathBuf>,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
+        crate::single::window_is(&ctx);
         theme::install_fonts(&ctx);
         theme::apply(&ctx);
         let logo = Some(ctx.load_texture(

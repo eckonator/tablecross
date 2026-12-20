@@ -109,6 +109,16 @@ fn show_window(ctx: &egui::Context) {
     ctx.request_repaint();
 }
 
+/// `show_window` for threads other than the main one (macOS activates the app on the main thread).
+pub fn show_window_from_any_thread(ctx: &egui::Context) {
+    #[cfg(target_os = "macos")]
+    dispatch2::DispatchQueue::main().exec_async(bring_to_front);
+    ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+    ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(ViewportCommand::Focus);
+    ctx.request_repaint();
+}
+
 /// Ends the app from any thread, without waiting for the window (a hidden one is not drawn, so
 /// it may never get to close): sharing stops right away, and if the window does not close, the
 /// process ends after `QUIT_GRACE`.

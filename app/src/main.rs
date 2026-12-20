@@ -15,6 +15,7 @@ mod logging;
 mod pages;
 mod self_update;
 mod settings;
+mod single;
 mod texts;
 mod theme;
 mod tray;
@@ -43,6 +44,16 @@ fn main() -> eframe::Result {
     }
     let dev = DevTools::from_env();
     let dir = tc_net::default_config_dir().unwrap_or_else(|| std::env::temp_dir().join("TableCross"));
+    let background = std::env::args().any(|a| a == autostart::BACKGROUND_FLAG);
+    // One app per user; a second start brings the running one forward (the demo runs beside it)
+    let _instance = if dev.isolated() {
+        None
+    } else {
+        match single::claim(&dir, background) {
+            Some(instance) => Some(instance),
+            None => return Ok(()),
+        }
+    };
     let log_file = if dev.isolated() {
         tracing_subscriber::fmt().with_env_filter("info").init();
         None
@@ -70,7 +81,6 @@ fn main() -> eframe::Result {
         settings.language = if lang == "de" { LangSetting::De } else { LangSetting::En };
     }
     i18n::apply_setting(settings.language);
-    let background = std::env::args().any(|a| a == autostart::BACKGROUND_FLAG);
 
     let size = DevTools::window_size().unwrap_or([860.0, 640.0]);
     let options = eframe::NativeOptions {
