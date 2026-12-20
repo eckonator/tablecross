@@ -816,7 +816,15 @@ fn snap(raw: (f32, f32), group: &[Member], desk: &[Area], reach: f32) -> Option<
             .into_iter()
             .filter(|a| (a - v).abs() < reach)
             .min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs()))
-            .unwrap_or_else(|| v.clamp(start - own + reach, start + len - reach))
+            .unwrap_or_else(|| {
+                // Zoomed far out the reach can exceed both lengths: no free range, the middle then
+                let (lo, hi) = (start - own + reach, start + len - reach);
+                if lo <= hi {
+                    v.clamp(lo, hi)
+                } else {
+                    start + (len - own) / 2.0
+                }
+            })
     };
     // Sharing a place only when dropped close to it, never as the way out of an overlap
     let shared: Vec<(f32, f32)> = match group {
@@ -1207,6 +1215,21 @@ mod tests {
         assert_eq!(snap((right, -0.2), imac, "imac", &desk, 0.3), Some((right, -0.25)));
         assert_eq!(snap((right, -0.05), imac, "imac", &desk, 0.3), Some((right, 0.0)));
         assert_eq!(snap((right, -0.45), imac, "imac", &desk, 0.3), Some((right, -0.5)));
+    }
+
+    #[test]
+    fn a_wide_desk_on_a_small_window_does_not_crash() {
+        // A desk 13 wide on a narrow page: the snapping distance is larger than half the two heights
+        // together, so the free range along an edge is empty
+        let desk = vec![area("m4", 18.39, 0.78, 5.36, 1.51), area("air", 19.3, 2.28, 1.26, 0.82)];
+        let nuc = (1.28, 0.72);
+        for (x, y) in [(18.0, 4.0), (19.5, 3.2), (20.6, 2.5), (19.0, 2.0), (17.0, 1.0)] {
+            let placed = snap((x, y), nuc, "nuc", &desk, 0.85);
+            assert!(
+                placed.is_some_and(|(x, y)| x.is_finite() && y.is_finite()),
+                "{placed:?}"
+            );
+        }
     }
 
     #[test]
