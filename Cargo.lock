@@ -3298,7 +3298,7 @@ dependencies = [
 
 [[package]]
 name = "secure-input-probe"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "core-foundation-sys",
 ]
@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "tablecross"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "anyhow",
  "core-foundation-sys",
@@ -3685,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "tablecross-cli"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "anyhow",
  "clap",
@@ -3704,7 +3704,7 @@ dependencies = [
 
 [[package]]
 name = "tablecross-helper"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "core-foundation-sys",
  "libc",
@@ -3714,7 +3714,7 @@ dependencies = [
 
 [[package]]
 name = "tablecross-service"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "tc-input",
  "tc-protocol",
@@ -3732,7 +3732,7 @@ dependencies = [
 
 [[package]]
 name = "tc-clipboard"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -3750,7 +3750,7 @@ dependencies = [
 
 [[package]]
 name = "tc-core"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "serde",
  "serde_json",
@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "tc-input"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "ashpd",
  "core-foundation-sys",
@@ -3783,7 +3783,7 @@ dependencies = [
 
 [[package]]
 name = "tc-net"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "getrandom 0.3.4",
  "hmac",
@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "tc-protocol"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "postcard",
  "serde",
@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "tc-session"
-version = "0.4.89"
+version = "0.4.90"
 dependencies = [
  "anyhow",
  "postcard",

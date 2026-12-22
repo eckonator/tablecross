@@ -1019,13 +1019,24 @@ impl InjectState {
 
 impl Inject for MacInject {
     fn grab(&self, park: Point) -> Result<(), InputError> {
-        *self.shared.park.lock().expect("park lock") = CGPoint { x: park.x, y: park.y };
+        // Parked where it left, the hidden pointer rests on whatever is at the edge: on a menu bar
+        // icon its tooltip comes up and stays (also after coming back, as warping is no movement),
+        // at the bottom it keeps the Dock out. The middle of that screen is calmer. Not while the
+        // left button is held: files dragged over the edge would be dropped there.
+        let held = crate::system::left_button_held().unwrap_or(true);
+        let park = if held {
+            CGPoint { x: park.x, y: park.y }
+        } else {
+            let bounds: Vec<CGRect> = displays().iter().map(|id| unsafe { CGDisplayBounds(*id) }).collect();
+            parking_spot(CGPoint { x: park.x, y: park.y }, &bounds)
+        };
+        *self.shared.park.lock().expect("park lock") = park;
         self.shared.grabbed.store(true, Ordering::SeqCst);
         self.set_seize(true);
         let mut state = self.shared.inject.lock().expect("inject lock");
         unsafe {
             CGEventSourceSetLocalEventsSuppressionInterval(state.source(), HOLD_SUPPRESSION);
-            CGWarpMouseCursorPosition(CGPoint { x: park.x, y: park.y });
+            CGWarpMouseCursorPosition(park);
             CGAssociateMouseAndMouseCursorPosition(false);
             if !state.cursor_hidden {
                 CGDisplayHideCursor(CGMainDisplayID());
@@ -1049,6 +1060,14 @@ impl Inject for MacInject {
                 CGDisplayShowCursor(CGMainDisplayID());
                 state.cursor_hidden = false;
             }
+        }
+        // Warping moves no mouse: what the pointer rested on while parked (a tooltip of a menu bar
+        // icon) would not learn that it is gone. One movement where it is now tells it; not during
+        // a drag of files coming home, which goes on with the button held.
+        if crate::system::left_button_held() == Some(false) {
+            state.move_to(at, 0.0, 0.0);
+        }
+        unsafe {
             tracing::info!("pointer shown again (visible now: {})", CGCursorIsVisible());
         }
         Ok(())
@@ -1131,6 +1150,25 @@ impl Inject for MacInject {
 }
 
 /// The active displays, in the order of `CGGetActiveDisplayList`.
+/// Where the hidden pointer waits while another computer is controlled: the middle of the screen
+/// it left (or the nearest one), away from the menu bar, the Dock and hot corners.
+fn parking_spot(exit: CGPoint, screens: &[CGRect]) -> CGPoint {
+    let distance = |r: &CGRect| {
+        let dx = (r.origin.x - exit.x).max(exit.x - (r.origin.x + r.size.width)).max(0.0);
+        let dy = (r.origin.y - exit.y)
+            .max(exit.y - (r.origin.y + r.size.height))
+            .max(0.0);
+        dx * dx + dy * dy
+    };
+    screens
+        .iter()
+        .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+        .map_or(exit, |r| CGPoint {
+            x: (r.origin.x + r.size.width / 2.0).round(),
+            y: (r.origin.y + r.size.height / 2.0).round(),
+        })
+}
+
 fn displays() -> Vec<u32> {
     let mut ids = [0u32; 16];
     let mut count = 0u32;
@@ -1138,6 +1176,34 @@ fn displays() -> Vec<u32> {
         return Vec::new();
     }
     ids[..count as usize].to_vec()
+}
+
+#[cfg(test)]
+mod parking_tests {
+    use super::*;
+
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> CGRect {
+        CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width: w, height: h },
+        }
+    }
+
+    #[test]
+    fn the_pointer_waits_in_the_middle_of_the_screen_it_left() {
+        let screens = [rect(0.0, 0.0, 1512.0, 982.0), rect(1512.0, -200.0, 2560.0, 1440.0)];
+        let spot = |x, y| {
+            let p = parking_spot(CGPoint { x, y }, &screens);
+            (p.x, p.y)
+        };
+        // Out at the top, under the menu bar icons: the middle of the built-in screen
+        assert_eq!(spot(1400.0, 0.0), (756.0, 491.0));
+        // On the right edge of the monitor
+        assert_eq!(spot(4071.0, 300.0), (2792.0, 520.0));
+        // Beyond every screen: the nearest one
+        assert_eq!(spot(-50.0, 2000.0), (756.0, 491.0));
+        assert_eq!(parking_spot(CGPoint { x: 5.0, y: 6.0 }, &[]).x, 5.0);
+    }
 }
 
 /// Media keys: system events of subtype 8 ("aux control buttons"); `data1` holds the key type in
