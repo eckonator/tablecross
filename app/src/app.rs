@@ -83,6 +83,10 @@ pub struct App {
     followed: Vec<String>,
     /// The last check failed: the next one comes after `UPDATE_RETRY`.
     update_failed: bool,
+    /// Saving, renaming or removing a saved desk.
+    pub desk_dialog: Option<crate::pages::desks::DeskDialog>,
+    /// The suggested desk and the computers online when "Not now" was chosen.
+    pub desk_dismissed: Option<(String, std::collections::BTreeSet<String>)>,
     update_checked: Option<Instant>,
     /// Installing a new version from inside the app, and how far it got.
     self_update: Option<std::sync::mpsc::Receiver<crate::self_update::Progress>>,
@@ -174,6 +178,8 @@ impl App {
             follow_peer: None,
             followed: Vec::new(),
             update_failed: false,
+            desk_dialog: None,
+            desk_dismissed: None,
             update_checked: None,
             self_update: None,
             remove_settings: true,
@@ -637,6 +643,10 @@ impl App {
                 .map(|n| n.version.as_str());
             tray.set_update(version);
             tray.set_pinned(self.status.pinned);
+            let names: Vec<String> = self.status.layout.desks.iter().map(|d| d.name.clone()).collect();
+            let current = crate::pages::desks::current(&self.status);
+            let fitting = crate::pages::desks::suggestion(&self.status).map(|(name, _)| name);
+            tray.set_desks(&names, current.as_deref(), fitting.as_deref());
             tray.set_files_waiting(self.status.files_waiting.as_ref().is_some_and(|w| !w.pasteable));
         }
         if self.update_flag.swap(false, Ordering::SeqCst) {

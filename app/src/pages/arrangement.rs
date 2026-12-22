@@ -39,7 +39,12 @@ impl App {
             tr("Arrange the computers like they stand on your desk."),
         );
         let status = self.status.clone();
-        card(ui, tr("Desk"), |ui| self.arrangement(ui, &status));
+        self.desk_suggestion(ui);
+        card(ui, tr("Desk"), |ui| {
+            self.desk_bar(ui, &status);
+            self.arrangement(ui, &status);
+        });
+        self.desk_dialog(ui.ctx());
     }
 
     /// The desk: computers are dragged to any place, snapping to the edges of the others. The same
@@ -1044,7 +1049,7 @@ fn machine_view(status: &Status, me: &str, id: &str) -> MachineView {
 }
 
 /// One id per machine for an entry of the layout file (names and fingerprint prefixes allowed).
-fn canonical(status: &Status, me: &Fingerprint, entry: &str) -> String {
+pub(crate) fn canonical(status: &Status, me: &Fingerprint, entry: &str) -> String {
     let lower = entry.to_lowercase();
     let matches = |fp: &Fingerprint, name: &str| {
         name.to_lowercase() == lower || (lower.len() >= 8 && fp.to_string().starts_with(&lower))

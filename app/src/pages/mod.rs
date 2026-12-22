@@ -2,6 +2,7 @@
 
 mod about;
 pub mod arrangement;
+pub mod desks;
 mod pairing;
 mod settings_page;
 mod setup;

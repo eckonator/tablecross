@@ -26,6 +26,8 @@ use crate::geometry::Side;
 pub use tc_protocol::Area;
 /// One entry of the old arrangement; the same type travels between computers.
 pub use tc_protocol::Placement as Neighbor;
+/// An arrangement saved under a name; the same type travels between computers.
+pub use tc_protocol::SavedDesk;
 /// One machine on the desk (0.4.0, size 1 × 1); the same type travels between computers.
 pub use tc_protocol::Tile;
 
@@ -65,6 +67,14 @@ pub struct LayoutFile {
     /// Display names of the machines in the arrangement, by machine id.
     #[serde(default)]
     pub names: BTreeMap<String, String>,
+    /// Arrangements saved under a name, to switch between (shared like the arrangement, with
+    /// their own version).
+    #[serde(default)]
+    pub desks: Vec<SavedDesk>,
+    #[serde(default)]
+    pub desks_revision: u64,
+    #[serde(default)]
+    pub desks_editor: String,
 }
 
 fn default_corner() -> f64 {
@@ -130,6 +140,9 @@ impl Default for LayoutFile {
             revision: 0,
             editor: String::new(),
             names: BTreeMap::new(),
+            desks: Vec::new(),
+            desks_revision: 0,
+            desks_editor: String::new(),
         }
     }
 }

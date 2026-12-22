@@ -95,6 +95,12 @@ may have several neighbors; the pointer crosses only where the edges touch, at t
 computer keeps its size when screens are switched off or on; *Take over the current size* in its
 menu adopts the screens it has now. New computers are paired on the Pairing page.
 
+Arrangements can be saved under a name (*Save …* above the desk: at the office, on the sofa,
+travelling) and switched with one click there or in the status icon menu (*Desk*); the list is the
+same on every paired computer, and switching changes the arrangement on all of them. When a computer
+is on that the arrangement leaves out and a saved desk has it, TableCross suggests switching to that
+desk.
+
 Settings worth knowing: all edges switch at once; for top and bottom, *after a moment of pushing* or
 *after touching twice* protects the Dock and the menu bar instead, and the corners where left and
 right edges do not switch can be widened or switched off. Ctrl+Shift+Alt+F (or the status icon menu)

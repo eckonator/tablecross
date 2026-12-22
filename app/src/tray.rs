@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui::{self, ViewportCommand};
 use tc_session::{Command, SessionHandle};
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::i18n::tr;
@@ -24,6 +24,12 @@ pub struct Tray {
     save_files: MenuItem,
     release: MenuItem,
     pin: CheckMenuItem,
+    /// "Desk" with the saved desks, in the menu only while there are some.
+    desks: Submenu,
+    desk_items: std::cell::RefCell<Vec<CheckMenuItem>>,
+    /// The names shown and the one marked as fitting the computers online.
+    desk_names: std::cell::RefCell<(Vec<String>, Option<String>)>,
+    desk_ids: Arc<Mutex<Vec<(MenuId, String)>>>,
     lock: MenuItem,
     /// "Log out" and "Shut down", each with "Other computers …" and "All computers …".
     log_out: Submenu,
@@ -158,6 +164,8 @@ impl Tray {
         let save_files = MenuItem::new(tr("Save files from the clipboard …"), false, None);
         let release = MenuItem::new(tr("Release everything"), true, None);
         let pin = CheckMenuItem::new(tr("Keep the pointer here"), true, false, None);
+        let desks = Submenu::new(tr("Desk"), true);
+        let desk_ids: Arc<Mutex<Vec<(MenuId, String)>>> = Arc::default();
         let lock = MenuItem::new(tr("Lock all screens"), true, None);
         // What applies to several computers: chosen by action first, then where
         let power_off_others = MenuItem::new(tr("Other computers …"), true, None);
@@ -214,8 +222,18 @@ impl Tray {
         let update_id = update.id().clone();
         let save_files_id = save_files.id().clone();
         let menu_ctx = ctx.clone();
+        let desk_choices = desk_ids.clone();
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-            if event.id == show_id {
+            let desk = desk_choices
+                .lock()
+                .ok()
+                .and_then(|ids| ids.iter().find(|(id, _)| *id == event.id).map(|(_, name)| name.clone()));
+            if let Some(name) = desk {
+                if let Some(session) = session.lock().ok().and_then(|s| s.clone()) {
+                    session.send(Command::UseDesk(name));
+                }
+                menu_ctx.request_repaint();
+            } else if event.id == show_id {
                 show_window(&menu_ctx);
             } else if event.id == release_id {
                 if let Some(session) = session.lock().ok().and_then(|s| s.clone()) {
@@ -266,6 +284,10 @@ impl Tray {
             save_files,
             release,
             pin,
+            desks,
+            desk_items: Default::default(),
+            desk_names: Default::default(),
+            desk_ids,
             lock,
             log_out: log_out_menu,
             power_off: power_off_menu,
@@ -301,6 +323,52 @@ impl Tray {
         }
     }
 
+    /// The saved desks under "Desk", `current` ticked and `fitting` marked as fitting the computers
+    /// online; without saved desks the entry is not in the menu.
+    pub fn set_desks(&self, names: &[String], current: Option<&str>, fitting: Option<&str>) {
+        let wanted = (names.to_vec(), fitting.map(str::to_string));
+        if *self.desk_names.borrow() != wanted {
+            let had = !self.desk_names.borrow().0.is_empty();
+            for item in self.desk_items.borrow_mut().drain(..) {
+                let _ = self.desks.remove(&item);
+            }
+            let mut ids = Vec::new();
+            for name in names {
+                let text = if fitting == Some(name.as_str()) {
+                    crate::i18n::trf("{} (fits now)", &[name])
+                } else {
+                    name.clone()
+                };
+                let item = CheckMenuItem::new(text, true, false, None);
+                let _ = self.desks.append(&item);
+                ids.push((item.id().clone(), name.clone()));
+                self.desk_items.borrow_mut().push(item);
+            }
+            if let Ok(mut shared) = self.desk_ids.lock() {
+                *shared = ids;
+            }
+            // Below "Keep the pointer here"
+            let at = 4 + usize::from(self.update_shown.get());
+            match (had, names.is_empty()) {
+                (false, false) => {
+                    let _ = self.menu.insert(&self.desks, at);
+                }
+                (true, true) => {
+                    let _ = self.menu.remove(&self.desks);
+                }
+                _ => {}
+            }
+            *self.desk_names.borrow_mut() = wanted;
+        }
+        // Clicking an entry ticks it by itself: keep the ticks on the desk in use
+        for (item, name) in self.desk_items.borrow().iter().zip(names) {
+            let checked = current == Some(name.as_str());
+            if item.is_checked() != checked {
+                item.set_checked(checked);
+            }
+        }
+    }
+
     /// Ticks "Keep the pointer here" while the pointer is pinned.
     pub fn set_pinned(&self, pinned: bool) {
         if self.pin.is_checked() != pinned {
@@ -314,6 +382,9 @@ impl Tray {
         self.save_files.set_text(tr("Save files from the clipboard …"));
         self.release.set_text(tr("Release everything"));
         self.pin.set_text(tr("Keep the pointer here"));
+        self.desks.set_text(tr("Desk"));
+        // The marks on the entries are rebuilt in the new language
+        self.desk_names.borrow_mut().1 = Some(String::new());
         self.lock.set_text(tr("Lock all screens"));
         self.log_out.set_text(tr("Log out"));
         self.power_off.set_text(tr("Shut down"));

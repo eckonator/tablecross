@@ -124,6 +124,23 @@ pub const MAX_AREA_SIZE: f32 = 100.0;
 /// Most placements and names in one `Message::Layout`.
 pub const MAX_PLACEMENTS: usize = 64;
 
+/// An arrangement saved under a name, to switch to when the computers stand that way (from 0.4.89
+/// on). The same type is stored in `layout.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedDesk {
+    pub name: String,
+    pub areas: Vec<Area>,
+    /// Display names of the machines on it, by machine id.
+    #[serde(default)]
+    pub names: Vec<(String, String)>,
+}
+
+/// Most saved arrangements.
+pub const MAX_DESKS: usize = 12;
+
+/// Longest name of a saved arrangement, in bytes.
+pub const MAX_DESK_NAME: usize = 64;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum MouseButton {
     Left,
@@ -306,6 +323,13 @@ pub enum Message {
     DragFrom {
         from: String,
     },
+    /// The saved arrangements. Each computer keeps the list with the highest `(revision, editor)`
+    /// and passes it on, like the arrangement itself. From 0.4.89 on, only to peers that announced it.
+    Desks {
+        revision: u64,
+        editor: String,
+        desks: Vec<SavedDesk>,
+    },
 }
 
 /// Longest text in one `Message::LogLines`.
@@ -321,6 +345,14 @@ impl Message {
     }
 }
 
+/// Position and size of an area are finite and within bounds.
+fn area_ok(a: &Area) -> bool {
+    [a.x, a.y].iter().all(|v| v.is_finite() && v.abs() <= MAX_TILE_POS)
+        && [a.w, a.h]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_AREA_SIZE)
+}
+
 impl Message {
     /// Numbers must be finite. NaN or infinity would throw off the pointer on the receiving side.
     fn values_finite(&self) -> bool {
@@ -331,12 +363,8 @@ impl Message {
             Message::Enter { x, y } => x.is_finite() && y.is_finite(),
             Message::MouseMove { x, y, dx, dy, .. } => [x, y, dx, dy].iter().all(|v| v.is_finite()),
             Message::Wheel { dx, dy, .. } => dx.is_finite() && dy.is_finite(),
-            Message::Desk { areas, .. } => areas.iter().all(|a| {
-                [a.x, a.y].iter().all(|v| v.is_finite() && v.abs() <= MAX_TILE_POS)
-                    && [a.w, a.h]
-                        .iter()
-                        .all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_AREA_SIZE)
-            }),
+            Message::Desk { areas, .. } => areas.iter().all(area_ok),
+            Message::Desks { desks, .. } => desks.iter().all(|d| d.areas.iter().all(area_ok)),
             Message::ShowEdges { marks } => marks
                 .iter()
                 .all(|m| [m.from, m.to].iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))),
@@ -359,6 +387,14 @@ impl Message {
             Message::ScreenSizes { mm } => mm.len() <= MAX_PLACEMENTS,
             Message::LogLines { text } => text.len() <= MAX_LOG_TEXT,
             Message::DragFrom { from } => from.len() <= MAX_LAYOUT_TEXT,
+            Message::Desks { desks, .. } => {
+                desks.len() <= MAX_DESKS
+                    && desks.iter().all(|d| {
+                        d.name.len() <= MAX_DESK_NAME
+                            && d.areas.len() <= MAX_PLACEMENTS
+                            && d.names.len() <= MAX_PLACEMENTS
+                    })
+            }
             Message::KeyboardLayout { layout } => [&layout.id, &layout.language, &layout.name]
                 .iter()
                 .all(|t| t.len() <= MAX_LAYOUT_TEXT),
@@ -550,6 +586,22 @@ mod tests {
             Message::DragFrom {
                 from: "0123456789abcdef".into(),
             },
+            Message::Desks {
+                revision: 1_792_234_331_003,
+                editor: "0123456789abcdef".into(),
+                desks: vec![SavedDesk {
+                    name: "Office".into(),
+                    areas: vec![Area {
+                        machine: "0123456789abcdef".into(),
+                        x: 0.0,
+                        y: 0.0,
+                        w: 2.56,
+                        h: 1.44,
+                        measured: true,
+                    }],
+                    names: vec![("0123456789abcdef".into(), "MacBook".into())],
+                }],
+            },
         ]
     }
 
@@ -680,6 +732,40 @@ mod tests {
             names: Vec::new(),
         };
         assert_eq!(decode(&encode(&m)), Err(DecodeError::TooMany));
+    }
+
+    #[test]
+    fn saved_desks_are_bounded() {
+        let desk = |name: &str, x: f32| SavedDesk {
+            name: name.into(),
+            areas: vec![Area {
+                machine: "a".into(),
+                x,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+                measured: true,
+            }],
+            names: Vec::new(),
+        };
+        let desks = |desks: Vec<SavedDesk>| Message::Desks {
+            revision: 1,
+            editor: String::new(),
+            desks,
+        };
+        assert!(decode(&encode(&desks(vec![desk("Office", 0.0); MAX_DESKS]))).is_ok());
+        assert_eq!(
+            decode(&encode(&desks(vec![desk("Office", 0.0); MAX_DESKS + 1]))),
+            Err(DecodeError::TooMany)
+        );
+        assert_eq!(
+            decode(&encode(&desks(vec![desk(&"x".repeat(MAX_DESK_NAME + 1), 0.0)]))),
+            Err(DecodeError::TooMany)
+        );
+        assert_eq!(
+            decode(&encode(&desks(vec![desk("Office", f32::NAN)]))),
+            Err(DecodeError::NotFinite)
+        );
     }
 
     #[test]

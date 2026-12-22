@@ -98,6 +98,26 @@ pub fn status() -> Status {
                 area("3333333333333333", 2.412, 0.96, 1.92, 1.08),
             ],
             names: [("3333333333333333".to_string(), "Studio-Mac".to_string())].into(),
+            desks: vec![
+                tc_core::SavedDesk {
+                    name: "Office".into(),
+                    areas: vec![
+                        area("5a5a5a5a5a5a5a5a", 0.0, -0.022, 1.512, 0.982),
+                        area("1111111111111111", 1.512, 0.0, 1.707, 0.96),
+                        area("2222222222222222", 1.512, 0.0, 1.707, 0.96),
+                        area("3333333333333333", 2.412, 0.96, 1.92, 1.08),
+                    ],
+                    names: Vec::new(),
+                },
+                tc_core::SavedDesk {
+                    name: "Sofa".into(),
+                    areas: vec![
+                        area("5a5a5a5a5a5a5a5a", 0.0, 0.0, 1.512, 0.982),
+                        area("1111111111111111", -1.707, 0.0, 1.707, 0.96),
+                    ],
+                    names: Vec::new(),
+                },
+            ],
             ..Default::default()
         },
         edge_marks: None,

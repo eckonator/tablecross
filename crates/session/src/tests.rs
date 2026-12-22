@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use tc_core::{Captured, Point, Side};
+use tc_core::{Area, Captured, Point, Side};
 use tc_input::{Backend, VirtualDevice, virtual_backend};
 use tc_net::{Identity, Node, NodeConfig, PeerStore};
 use tc_protocol::{Message, Screen};
@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tc_clipboard::{MemoryClipboard, Read};
 use tc_protocol::ClipContent;
 
-use crate::{Clipboard, Command, Notice, PairTarget, Session, SessionHandle, Skip};
+use crate::{Clipboard, Command, Notice, PairTarget, Session, SessionHandle, Skip, layout_file};
 
 fn screen() -> Screen {
     Screen {
@@ -358,6 +358,66 @@ async fn arrangement_is_shared_and_reaches_three_computers() {
     })
     .await;
     for m in [a, b, c] {
+        m.session.send(Command::Shutdown);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_desks_are_shared_and_switch_everywhere() {
+    let (a, b) = paired_pair("desk-a", "desk-b").await;
+    let (a_id, b_id) = (
+        layout_file::machine_id(&a.node.fingerprint()),
+        layout_file::machine_id(&b.node.fingerprint()),
+    );
+    let area = |machine: &str, x: f32| Area {
+        machine: machine.to_string(),
+        x,
+        y: 0.0,
+        w: 1.92,
+        h: 1.08,
+        measured: true,
+    };
+    // Beta right of Alpha, saved as "Office"; then left of it, saved as "Sofa"
+    a.session
+        .send(Command::Arrange(vec![area(&a_id, 0.0), area(&b_id, 1.92)]));
+    a.session.send(Command::SaveDesk("Office".into()));
+    a.session
+        .send(Command::Arrange(vec![area(&a_id, 0.0), area(&b_id, -1.92)]));
+    a.session.send(Command::SaveDesk("Sofa".into()));
+    until("Beta has both desks", || b.session.status().layout.desks.len() == 2).await;
+    let names: Vec<String> = b.session.status().layout.desks.iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, ["Office", "Sofa"]);
+    until("Beta sees Alpha on its right", || {
+        b.session.status().peers.iter().any(|p| p.side == Some(Side::Right))
+    })
+    .await;
+
+    // Switching on Beta moves it back to the right on both
+    b.session.send(Command::UseDesk("office".into()));
+    for m in [&a, &b] {
+        until("Office everywhere", || {
+            let layout = m.session.status().layout;
+            crate::desks::current(&layout, |e: &str| e.to_string()).map(|d| d.name.clone()) == Some("Office".into())
+        })
+        .await;
+    }
+    until("Alpha sees Beta on the right", || {
+        a.session.status().peers.iter().any(|p| p.side == Some(Side::Right))
+    })
+    .await;
+
+    // Renaming and removing travel as well
+    b.session.send(Command::RenameDesk {
+        from: "Sofa".into(),
+        to: "Couch".into(),
+    });
+    until("Alpha sees the new name", || {
+        a.session.status().layout.desks.iter().any(|d| d.name == "Couch")
+    })
+    .await;
+    a.session.send(Command::RemoveDesk("Couch".into()));
+    until("Beta lost Couch", || b.session.status().layout.desks.len() == 1).await;
+    for m in [a, b] {
         m.session.send(Command::Shutdown);
     }
 }

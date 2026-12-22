@@ -97,6 +97,41 @@ fn de(en: &str) -> Option<&'static str> {
             "Ordne die Computer so an, wie sie auf deinem Schreibtisch stehen."
         }
         "Desk" => "Schreibtisch",
+        "Saved desks" => "Gespeicherte Schreibtische",
+        "None yet" => "Noch keine",
+        "Not saved" => "Nicht gespeichert",
+        "Not now" => "Nicht jetzt",
+        "Switch" => "Wechseln",
+        "Save …" => "Speichern …",
+        "Save as …" => "Speichern als …",
+        "Rename" => "Umbenennen",
+        "Rename …" => "Umbenennen …",
+        "Remove …" => "Entfernen …",
+        "Save the arrangement" => "Anordnung speichern",
+        "Rename the saved desk" => "Gespeicherten Schreibtisch umbenennen",
+        "for example Office" => "zum Beispiel Büro",
+        "{} (fits now)" => "{} (passt gerade)",
+        "Another saved desk has this name." => "Ein anderer gespeicherter Schreibtisch heißt schon so.",
+        "No more desks can be saved; remove one first." => {
+            "Es lassen sich keine weiteren Schreibtische speichern; entferne zuerst einen."
+        }
+        "Replaces the saved desk of this name." => "Ersetzt den gespeicherten Schreibtisch dieses Namens.",
+        "Remove the saved desk “{}”?" => "Gespeicherten Schreibtisch „{}“ entfernen?",
+        "It disappears on all paired computers. The arrangement stays as it is." => {
+            "Er verschwindet auf allen gekoppelten Computern. Die Anordnung bleibt, wie sie ist."
+        }
+        "Saves the arrangement under a name, to switch back to it when the computers stand this way again." => {
+            "Speichert die Anordnung unter einem Namen, um wieder zu ihr zu wechseln, wenn die Computer wieder so stehen."
+        }
+        "Several arrangements (at the office, on the sofa …) can be saved and switched with one click, here or in the menu of the status icon." => {
+            "Mehrere Anordnungen (im Büro, auf dem Sofa …) lassen sich speichern und mit einem Klick wechseln, hier oder im Menü des Statussymbols."
+        }
+        "Switches the arrangement on all paired computers." => {
+            "Wechselt die Anordnung auf allen gekoppelten Computern."
+        }
+        "The saved desk “{}” fits the computers that are on right now better than the arrangement." => {
+            "Der gespeicherte Schreibtisch „{}“ passt besser zu den Computern, die gerade an sind, als die aktuelle Anordnung."
+        }
         "Drag the computers to where they stand on your desk, in their real size. Where two touch, the pointer crosses (green); while dragging, the screens show it at their edges as well. Drop a computer onto another one if both are used in turn at the same place. To move several together, draw a frame around them or click them with Shift held." => {
             "Zieh die Computer dorthin, wo sie auf deinem Schreibtisch stehen, in ihrer echten Größe. Wo sich zwei berühren, wechselt der Zeiger (grün); beim Ziehen zeigen das auch die Bildschirme an ihren Kanten. Zieh einen Computer auf einen anderen, wenn beide abwechselnd am selben Platz stehen. Um mehrere zusammen zu verschieben, zieh einen Rahmen um sie oder klick sie mit gedrückter Umschalttaste an."
         }

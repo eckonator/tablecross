@@ -19,6 +19,7 @@ impl App {
         );
         let status = self.status.clone();
         self.update_notes(ui);
+        self.desk_suggestion(ui);
         self.icons_note(ui);
         self.problems(ui, &status);
         ui.add_space(14.0);

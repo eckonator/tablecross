@@ -21,6 +21,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 
 use crate::clip::{self, ClipAction, ClipSync, Clipboard, Skip};
+use crate::desks;
 use crate::files::{self, Listing};
 use crate::layout_file;
 use crate::peer_logs;
@@ -76,6 +77,15 @@ pub enum Command {
     /// The whole desk as areas by machine id; computers whose areas touch become neighbors where
     /// the edges overlap. Replaces the arrangement.
     Arrange(Vec<Area>),
+    /// Save the arrangement under this name (replacing a saved desk of the same name).
+    SaveDesk(String),
+    /// Make the saved desk of this name the arrangement.
+    UseDesk(String),
+    RenameDesk {
+        from: String,
+        to: String,
+    },
+    RemoveDesk(String),
     /// How top and bottom edges switch: at once, after a moment of pushing or after a double tap
     /// (the Dock and the menu bar are there).
     EdgeRule(EdgeRule),
@@ -622,6 +632,90 @@ impl Shared {
             if Some(peer.peer.fingerprint) != except {
                 self.share_layout_with(&peer.peer.fingerprint);
             }
+        }
+    }
+
+    /// Changes the saved desks here and passes them on to all connected computers.
+    fn edit_desks(&self, what: &str, edit: impl FnOnce(&mut LayoutFile) -> Result<(), desks::DeskError>) {
+        let me = self.node.fingerprint();
+        let result = layout_file::load(&self.dir).and_then(|mut file| {
+            edit(&mut file).map_err(|e| anyhow::anyhow!("{e}"))?;
+            desks::bump(&mut file, &me);
+            layout_file::save(&self.dir, &file)
+        });
+        match result {
+            Ok(()) => tracing::info!("desks: {what}"),
+            Err(e) => {
+                tracing::warn!("desks: {what}: {e}");
+                return;
+            }
+        }
+        self.reload_layout();
+        self.refresh();
+        self.changed();
+        self.share_desks(None);
+    }
+
+    /// Turns an entry of the layout file into a machine id.
+    fn canonical(&self) -> impl Fn(&str) -> String + use<> {
+        let resolve = self.resolver();
+        move |entry: &str| resolve(entry).map_or_else(|| entry.to_string(), |fp| layout_file::machine_id(&fp))
+    }
+
+    /// Display names of the machines known here, by machine id.
+    fn known_names(&self) -> impl Fn(&str) -> Option<String> + use<> {
+        let names: Vec<(String, String)> = std::iter::once((self.node.fingerprint(), self.node.name().to_string()))
+            .chain(self.node.paired().into_iter().map(|p| (p.fingerprint, p.name)))
+            .map(|(fp, name)| (layout_file::machine_id(&fp), name))
+            .collect();
+        move |id: &str| names.iter().find(|(m, _)| m == id).map(|(_, name)| name.clone())
+    }
+
+    /// Sends the saved desks to `to`, if it knows them.
+    fn share_desks_with(&self, to: &Fingerprint) {
+        let knows = self
+            .node
+            .status()
+            .into_iter()
+            .find(|p| p.peer.fingerprint == *to)
+            .and_then(|p| p.link)
+            .is_some_and(|link| layout_file::knows_desks(&link.app_version));
+        if !knows {
+            return;
+        }
+        if let Ok(file) = layout_file::load(&self.dir) {
+            self.node.send(to, desks::message(&file));
+        }
+    }
+
+    /// Sends the saved desks to every connected computer except `except`.
+    fn share_desks(&self, except: Option<Fingerprint>) {
+        for peer in self.node.status().into_iter().filter(|p| p.link.is_some()) {
+            if Some(peer.peer.fingerprint) != except {
+                self.share_desks_with(&peer.peer.fingerprint);
+            }
+        }
+    }
+
+    /// Saved desks from `from`: taken over if newer, then passed on.
+    fn desks_received(&self, from: Fingerprint, revision: u64, editor: String, list: Vec<tc_core::SavedDesk>) {
+        let result = layout_file::load(&self.dir).and_then(|mut file| {
+            let newer = desks::adopt(&mut file, revision, editor, list);
+            if newer {
+                layout_file::save(&self.dir, &file)?;
+            }
+            Ok(newer)
+        });
+        match result {
+            Ok(true) => {
+                tracing::info!("saved desks taken over from {}", self.name_of(&from.to_string()));
+                self.reload_layout();
+                self.refresh();
+                self.changed();
+                self.share_desks(Some(from));
+            }
+            Ok(false) => {}
+            Err(e) => tracing::warn!("desks: {e}"),
         }
     }
 
@@ -2301,6 +2395,7 @@ fn handle_event(shared: &Arc<Shared>, event: Event) {
                 .peer_online(&peer.to_string(), &screens);
             shared.reload_layout();
             shared.share_layout_with(&peer);
+            shared.share_desks_with(&peer);
             shared.send_sizes(Some(&peer));
             shared.update_sizes(false);
             if shared.logs.lock().expect("logs lock").collect {
@@ -2434,6 +2529,15 @@ fn handle_event(shared: &Arc<Shared>, event: Event) {
             peer,
             message: message @ (Message::Layout { .. } | Message::Tiles { .. } | Message::Desk { .. }),
         } => shared.layout_received(peer, message),
+        Event::Message {
+            peer,
+            message:
+                Message::Desks {
+                    revision,
+                    editor,
+                    desks,
+                },
+        } => shared.desks_received(peer, revision, editor, desks),
         Event::Message {
             peer,
             message: Message::ScreenSizes { mm },
@@ -2642,6 +2746,28 @@ fn handle_command(shared: &Arc<Shared>, command: Command) {
         }
         Command::Place { peer, side } => shared.edit_layout(|file| layout_file::place(file, &me, &peer, side)),
         Command::Arrange(areas) => shared.edit_layout(|file| file.set_areas(areas)),
+        Command::SaveDesk(name) => {
+            let (canonical, known) = (shared.canonical(), shared.known_names());
+            shared.edit_desks(&format!("saved the arrangement as \"{name}\""), |file| {
+                desks::save(file, &name, canonical, known)
+            });
+        }
+        Command::RenameDesk { from, to } => {
+            shared.edit_desks(&format!("renamed \"{from}\" to \"{to}\""), |file| {
+                desks::rename(file, &from, &to)
+            });
+        }
+        Command::RemoveDesk(name) => {
+            shared.edit_desks(&format!("removed \"{name}\""), |file| desks::remove(file, &name));
+        }
+        Command::UseDesk(name) => {
+            let mut result = Ok(());
+            shared.edit_layout(|file| result = desks::apply(file, &name));
+            match result {
+                Ok(()) => tracing::info!("switched to the saved desk \"{name}\""),
+                Err(e) => tracing::warn!("cannot switch to the desk \"{name}\": {e}"),
+            }
+        }
         Command::EdgeRule(rule) => {
             shared.engine.lock().expect("engine lock").set_edge_rule(rule);
             tracing::info!("top and bottom edges: {rule:?}");
