@@ -17,7 +17,7 @@ use eframe::egui;
 /// All releases, the test build among them. GitHub lists them neither by version nor by date, and its
 /// "latest" release is the one published last, which is an older version when two versions were
 /// built together. So the highest version is picked from the list.
-const RELEASES_URL: &str = "https://api.github.com/repos/eckonator/tablecross/releases?per_page=30";
+const RELEASES_URL: &str = "https://api.github.com/repos/eckonator/tablecross/releases?per_page=10";
 
 /// Built from a release tag (not a test build from main).
 pub fn is_release() -> bool {
@@ -80,18 +80,24 @@ pub fn fetch(url: &str, accept: Option<&str>, seconds: u32, to: Option<&Path>) -
     let agent = "TableCross-update";
     let mut curl = command("curl");
     curl.args(["-fsSL", "--max-time", &seconds.to_string(), "-A", agent]);
+    // Compressed, the release list shrinks from about 500 KB to a few dozen, which matters on a
+    // congested Wi-Fi (an old MacBook timed out with 8 s while other programs were downloading).
+    // The curl of Windows comes without zlib and would refuse the option.
+    #[cfg(not(windows))]
+    curl.arg("--compressed");
     if let Some(accept) = accept {
         curl.args(["-H", &format!("Accept: {accept}")]);
     }
+    // A weak Wi-Fi drops out now and then; curl tries again after transient errors and timeouts
+    curl.args(["--retry", "3"]);
     if let Some(to) = to {
-        // A download takes long enough for a weak Wi-Fi to drop out on the way
-        curl.args(["--retry", "3"]).arg("-o").arg(to);
+        curl.arg("-o").arg(to);
     }
     curl.arg(url);
     let out = match curl.output() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut wget = command("wget");
-            wget.args(["-q", "-T", &seconds.to_string(), "-U", agent]);
+            wget.args(["-q", "-t", "4", "-T", &seconds.to_string(), "-U", agent]);
             if let Some(accept) = accept {
                 wget.arg(format!("--header=Accept: {accept}"));
             }
@@ -121,13 +127,17 @@ pub fn fetch(url: &str, accept: Option<&str>, seconds: u32, to: Option<&Path>) -
     }
 }
 
+/// The longest one attempt of the check may take. Generous: on a congested Wi-Fi a ping alone took
+/// 4 s, and the check runs in the background anyway.
+const CHECK_SECONDS: u32 = 45;
+
 fn check() -> Result<Option<NewVersion>, CheckError> {
     // TC_UPDATE_URL (debug builds only): another source, e.g. a local JSON file for testing
     let url = std::env::var("TC_UPDATE_URL")
         .ok()
         .filter(|_| cfg!(debug_assertions))
         .unwrap_or_else(|| RELEASES_URL.into());
-    let body = fetch(&url, Some("application/vnd.github+json"), 8, None)?;
+    let body = fetch(&url, Some("application/vnd.github+json"), CHECK_SECONDS, None)?;
     let json: serde_json::Value = serde_json::from_slice(&body).map_err(|_| CheckError::Unreachable)?;
     let releases = json.as_array().cloned().unwrap_or_else(|| vec![json.clone()]);
     let suffix = crate::self_update::asset_suffix();

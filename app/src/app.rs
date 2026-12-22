@@ -81,6 +81,8 @@ pub struct App {
     follow_peer: Option<String>,
     /// Newer peer versions already followed (once each).
     followed: Vec<String>,
+    /// The last check failed: the next one comes after `UPDATE_RETRY`.
+    update_failed: bool,
     update_checked: Option<Instant>,
     /// Installing a new version from inside the app, and how far it got.
     self_update: Option<std::sync::mpsc::Receiver<crate::self_update::Progress>>,
@@ -103,6 +105,8 @@ pub struct App {
 
 /// How often to look for a new version while running.
 const UPDATE_EVERY: Duration = Duration::from_secs(3600);
+/// How soon to try again after a check failed (GitHub unreachable, Wi-Fi congested).
+const UPDATE_RETRY: Duration = Duration::from_secs(300);
 struct Removal {
     remove_settings: bool,
     started: Instant,
@@ -169,6 +173,7 @@ impl App {
             update_manual: false,
             follow_peer: None,
             followed: Vec::new(),
+            update_failed: false,
             update_checked: None,
             self_update: None,
             remove_settings: true,
@@ -591,6 +596,14 @@ impl App {
         {
             self.update_job = None;
             let manual = std::mem::take(&mut self.update_manual);
+            self.update_failed = result.is_err();
+            if result.is_err()
+                && let Some(version) = self.follow_peer.take()
+            {
+                // Look for it again with the next try
+                tracing::info!("update check failed, trying again in {} s", UPDATE_RETRY.as_secs());
+                self.followed.retain(|v| *v != version);
+            }
             match result {
                 Ok(new) => {
                     if manual && new.is_none() {
@@ -634,7 +647,8 @@ impl App {
         if let Some(progress) = progress.into_iter().last() {
             self.update_progress = Some(progress);
         }
-        let due = self.update_checked.is_none_or(|t| t.elapsed() >= UPDATE_EVERY);
+        let wait = if self.update_failed { UPDATE_RETRY } else { UPDATE_EVERY };
+        let due = self.update_checked.is_none_or(|t| t.elapsed() >= wait);
         if self.settings.update_check == Some(true) && self.demo.is_none() && self.update_job.is_none() && due {
             self.update_checked = Some(Instant::now());
             self.update_job = Some(crate::update::check_in_background(ctx.clone()));
@@ -661,6 +675,9 @@ impl App {
             });
         let Some(version) = newest else { return };
         if self.followed.contains(&version) {
+            return;
+        }
+        if self.update_failed && self.update_checked.is_some_and(|t| t.elapsed() < UPDATE_RETRY) {
             return;
         }
         tracing::info!("a paired computer runs {version}, looking for it");
